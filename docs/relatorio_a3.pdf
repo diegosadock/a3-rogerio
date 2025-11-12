@@ -1,0 +1,64 @@
+%PDF-1.4
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 1802 >>
+stream
+BT /F1 12 Tf 72 780 Td (Projeto A3 - Relatorio Tecnico) Tj ET
+BT /F1 12 Tf 72 764 Td () Tj ET
+BT /F1 12 Tf 72 748 Td (Integrantes: Silas Tavares Maciel, Diego Sadock Vianna Pereira e Erik de Sena Spessatto) Tj ET
+BT /F1 12 Tf 72 732 Td () Tj ET
+BT /F1 12 Tf 72 716 Td (Bibliotecas Python Necessarias:) Tj ET
+BT /F1 12 Tf 72 700 Td (- PyOpenGL 3.1 ou superior) Tj ET
+BT /F1 12 Tf 72 684 Td (- PyOpenGL_accelerate) Tj ET
+BT /F1 12 Tf 72 668 Td (- glfw) Tj ET
+BT /F1 12 Tf 72 652 Td (- numpy) Tj ET
+BT /F1 12 Tf 72 636 Td (- Pillow) Tj ET
+BT /F1 12 Tf 72 620 Td () Tj ET
+BT /F1 12 Tf 72 604 Td (Script Inicial:) Tj ET
+BT /F1 12 Tf 72 588 Td (- python main.py) Tj ET
+BT /F1 12 Tf 72 572 Td () Tj ET
+BT /F1 12 Tf 72 556 Td (Tecnicas Utilizadas:) Tj ET
+BT /F1 12 Tf 72 540 Td (- Terreno procedural 300m x 300m com textura e altura via FBM) Tj ET
+BT /F1 12 Tf 72 524 Td (- Instanced rendering com 4 modelos Mixamo \(OBJ\) x 20 instancias) Tj ET
+BT /F1 12 Tf 72 508 Td (- Luz direcional dinamica simulando o sol com ciclo dia/noite) Tj ET
+BT /F1 12 Tf 72 492 Td (- Shadow mapping 4096 com PCF) Tj ET
+BT /F1 12 Tf 72 476 Td (- Fog exponencial dependente da cor do ceu) Tj ET
+BT /F1 12 Tf 72 460 Td (- Sistema de particulas e efeitos atmosfericos) Tj ET
+BT /F1 12 Tf 72 444 Td () Tj ET
+BT /F1 12 Tf 72 428 Td (Orientacoes de Uso:) Tj ET
+BT /F1 12 Tf 72 412 Td (- W A S D: mover) Tj ET
+BT /F1 12 Tf 72 396 Td (- Shift: correr) Tj ET
+BT /F1 12 Tf 72 380 Td (- Espaco: pular) Tj ET
+BT /F1 12 Tf 72 364 Td (- Mouse: olhar) Tj ET
+BT /F1 12 Tf 72 348 Td (- ESC: menu/sair) Tj ET
+BT /F1 12 Tf 72 332 Td () Tj ET
+BT /F1 12 Tf 72 316 Td (Observacoes:) Tj ET
+BT /F1 12 Tf 72 300 Td (- Cada minuto real avanca 1 hora no mundo) Tj ET
+BT /F1 12 Tf 72 284 Td (- Modelos Mixamo convertidos para OBJ) Tj ET
+BT /F1 12 Tf 72 268 Td (- Requer suporte a OpenGL 3.3 Core Profile) Tj ET
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000009 00000 n 
+0000000058 00000 n 
+0000000115 00000 n 
+0000000241 00000 n 
+0000002095 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+2165
+%EOF
