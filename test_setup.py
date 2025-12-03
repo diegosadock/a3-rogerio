@@ -83,16 +83,16 @@ def test_structure():
             print(f"✗ {file_path} não encontrado")
             all_ok = False
     
-    # Verifica modelos OBJ
+    # Verifica modelos GLB/OBJ
     models_dir = os.path.join(base_dir, 'models')
     if os.path.isdir(models_dir):
-        obj_files = [f for f in os.listdir(models_dir) if f.lower().endswith('.obj')]
-        print(f"\n✓ {len(obj_files)} modelo(s) OBJ encontrado(s) em models/:")
-        for obj in obj_files:
-            print(f"  - {obj}")
+        model_files = [f for f in os.listdir(models_dir) if f.lower().endswith(('.glb', '.obj'))]
+        print(f"\n✓ {len(model_files)} modelo(s) (GLB/OBJ) encontrado(s) em models/:")
+        for m in model_files:
+            print(f"  - {m}")
         
-        if len(obj_files) < 4:
-            print(f"⚠ Aviso: São necessários pelo menos 4 modelos (encontrados: {len(obj_files)})")
+        if len(model_files) < 4:
+            print(f"⚠ Aviso: São necessários pelo menos 4 modelos (encontrados: {len(model_files)})")
     
     return all_ok
 

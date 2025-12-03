@@ -22,7 +22,7 @@ import ctypes
 from utils.shaders import load_program_from_files
 from utils.camera import FirstPersonCamera, perspective
 from utils.terrain import Terrain
-from utils.model_loader import build_loaded_model, InstancedModel, parse_obj, parse_mtl
+from utils.model_loader import build_loaded_model, InstancedModel, parse_obj, parse_mtl, parse_glb
 from utils.sun import create_sun_sphere, create_moon_sphere
 from utils.stars import create_stars
 from PIL import Image, ImageDraw, ImageFont
@@ -39,7 +39,24 @@ BASE_DIR = os.path.dirname(__file__)
 SHADER_DIR = os.path.join(BASE_DIR, 'shaders')
 MODELS_DIR = os.path.join(BASE_DIR, 'models')
 TEXTURES_DIR = os.path.join(BASE_DIR, 'textures')
-PLAYER_OBJ_PATH = os.path.join(BASE_DIR, 'spidy base texture_1.OBJ')  # modelo custom do jogador (arquivo na raiz)
+# Modelo custom do jogador (arquivo na raiz ou em models/). Prefer GLB if disponível.
+PLAYER_OBJ_PATH = None
+# Primeiro tenta nomes conhecidos na raiz do projeto
+for candidate in ['spidy base texture_1.glb', 'spidy base texture_1.GLb', 'spidy base texture_1.OBJ', 'spidy base texture_1.obj', 'player.glb', 'player.obj']:
+    p = os.path.join(BASE_DIR, candidate)
+    if os.path.isfile(p):
+        PLAYER_OBJ_PATH = p
+        break
+# Se não encontrou na raiz, procura recursivamente sob MODELS_DIR por arquivos com 'player', 'spidy' ou 'spider' no nome
+if PLAYER_OBJ_PATH is None and os.path.isdir(MODELS_DIR):
+    for root, _, files in os.walk(MODELS_DIR):
+        for fn in files:
+            lname = fn.lower()
+            if lname.endswith(('.glb', '.obj')) and ('player' in lname or 'spidy' in lname or 'spider' in lname or lname.startswith('player')):
+                PLAYER_OBJ_PATH = os.path.join(root, fn)
+                break
+        if PLAYER_OBJ_PATH:
+            break
 
 
 def load_texture(path):
@@ -421,8 +438,28 @@ def main():
     # Obstáculos 2D (colisão do jogador) — definir ANTES de carregar modelos para evitar escopo local não associado
     obstacles_2d = []  # lista de tuplas (x, z, radius)
     try:
-        obj_files = [f for f in os.listdir(MODELS_DIR) if f.lower().endswith('.obj')]
-        obj_files = sorted(obj_files)[:4]  # Pega os 4 primeiros
+        # Prefer GLB models when available (newer assets). Fallback to OBJ.
+        # Search recursively under MODELS_DIR to allow nested folders (e.g. models/glb/...)
+        glb_files = []
+        candidates = []
+        for root, _, files in os.walk(MODELS_DIR):
+            for fn in files:
+                if fn.lower().endswith('.glb'):
+                    rel = os.path.relpath(os.path.join(root, fn), MODELS_DIR)
+                    glb_files.append(rel)
+                elif fn.lower().endswith('.obj'):
+                    rel = os.path.relpath(os.path.join(root, fn), MODELS_DIR)
+                    candidates.append(rel)
+
+        obj_files = []
+        if len(glb_files) >= 4:
+            obj_files = sorted(glb_files)[:4]
+            print(f"✓ Usando modelos GLB (recursivo): {obj_files}")
+        else:
+            # fallback: use both GLB and OBJ found recursively
+            all_candidates = sorted(glb_files + candidates)
+            obj_files = all_candidates[:4]
+            print(f"✓ Usando modelos (recursivo glb/obj): {obj_files}")
         
         if len(obj_files) < 4:
             print(f"⚠ Aviso: Apenas {len(obj_files)} modelos OBJ encontrados (necessário 4)")
@@ -476,11 +513,16 @@ def main():
             np.array([0.70, 0.55, 0.45], dtype=np.float32),  # Tom de pele médio-claro
         ]
         
+        # Detect if an external player model file is provided so we don't steal
+        # one instance from the first NPC model.
+        has_external_player = PLAYER_OBJ_PATH is not None and os.path.isfile(PLAYER_OBJ_PATH)
+
         for i, filename in enumerate(obj_files):
             filepath = os.path.join(MODELS_DIR, filename)
             color_scheme = color_schemes[i % len(color_schemes)]
-            # Para o primeiro modelo, também criaremos uma versão de 1 instância para o player
-            npc_instances = 20 if i > 0 else 19  # reserva 1 para player
+            # Se tivermos um player externo, todos os NPCs têm 20 instâncias.
+            # Caso contrário, reservamos 1 instância do primeiro modelo para o player.
+            npc_instances = 20 if has_external_player else (20 if i > 0 else 19)
             model = build_loaded_model(filepath, instances=npc_instances, area_size=280.0, seed=100+i, color_scheme=color_scheme)
 
             # Carrega textura se disponível
@@ -498,9 +540,9 @@ def main():
                 model.instances[j, 1, 3] = ground_y
             model.update_instance_transforms(model.instances)
 
-            # Cria player a partir do mesmo mesh do primeiro arquivo, somente se ainda não existir player custom
-            if i == 0 and player_model is None:
-                # Matriz identidade (pos será atualizada cada frame)
+            # If no external player model is provided, create player_model from
+            # the first loaded NPC mesh (reserve one instance above).
+            if not has_external_player and i == 0 and player_model is None:
                 pm = np.identity(4, dtype=np.float32)
                 pm[1,3] = 0.0
                 player_model = InstancedModel(model.vertices, model.normals, model.texcoords,
@@ -508,7 +550,7 @@ def main():
                                               kd_color=model.kd_color, texture_path=model.texture_path,
                                               vertex_colors=model.vertex_colors)
                 player_model.albedo_tex = model.albedo_tex
-                print(f"✓ Player model criado a partir de {filename}")
+                print(f"✓ Player model criado a partir de {filename} (fallback)")
 
             models.append(model)
             print(f"✓ Modelo NPC {i+1}/4 carregado: {filename} ({model.instance_count} instâncias)")
@@ -521,10 +563,16 @@ def main():
         obstacles_2d.clear()
 
         # ==== Substitui player por modelo custom se arquivo existir na raiz ====
-        if os.path.isfile(PLAYER_OBJ_PATH):
+        if has_external_player:
             try:
                 print(f"\n>> Carregando modelo custom do jogador: {os.path.basename(PLAYER_OBJ_PATH)}")
-                verts, norms, texc, mtl_file = parse_obj(PLAYER_OBJ_PATH)
+                # Suporta GLB e OBJ para modelo do jogador
+                ext = os.path.splitext(PLAYER_OBJ_PATH)[1].lower()
+                if ext == '.glb':
+                    verts, norms, texc, tex_from_glb = parse_glb(PLAYER_OBJ_PATH)
+                    mtl_file = None
+                else:
+                    verts, norms, texc, mtl_file = parse_obj(PLAYER_OBJ_PATH)
                 # Escala para ~1.80m de altura (como build_loaded_model faz)
                 if len(verts) > 0:
                     minY = float(np.min(verts[:,1])); maxY = float(np.max(verts[:,1])); h = maxY - minY
@@ -561,6 +609,76 @@ def main():
                             tex_path_abs = cpath
                             print(f"   > Textura detectada automaticamente: {os.path.basename(cpath)}")
                             break
+                # Se for GLB e ainda não encontramos textura, tenta usar textura extraída pelo parser
+                if tex_path_abs is None and ext == '.glb' and 'tex_from_glb' in locals() and tex_from_glb:
+                    tex_path_abs = tex_from_glb
+                    print(f"   > Usando textura extraída do GLB: {os.path.basename(tex_path_abs)}")
+                # Se ainda nada e é GLB, primeiro tenta procurar em `textures/` num caminho análogo ao do models/
+                if tex_path_abs is None and ext == '.glb' and os.path.isdir(TEXTURES_DIR):
+                    try:
+                        rel = os.path.relpath(PLAYER_OBJ_PATH, MODELS_DIR)
+                        rel_dir = os.path.dirname(rel)
+                        candidate_dir = os.path.join(TEXTURES_DIR, rel_dir)
+                        if os.path.isdir(candidate_dir):
+                            for fn_t in os.listdir(candidate_dir):
+                                if fn_t.lower().endswith(('.png', '.jpg', '.jpeg')):
+                                    tex_path_abs = os.path.join(candidate_dir, fn_t)
+                                    print(f"   > Textura encontrada em textures/ caminho análogo: {os.path.relpath(tex_path_abs, BASE_DIR)}")
+                                    break
+                        # tenta também um nível acima (alguns pacotes colocam texturas em uma pasta pai)
+                        if tex_path_abs is None:
+                            parent_dir = os.path.dirname(candidate_dir)
+                            if os.path.isdir(parent_dir):
+                                for fn_t in os.listdir(parent_dir):
+                                    if fn_t.lower().endswith(('.png', '.jpg', '.jpeg')):
+                                        tex_path_abs = os.path.join(parent_dir, fn_t)
+                                        print(f"   > Textura encontrada em textures/ pai: {os.path.relpath(tex_path_abs, BASE_DIR)}")
+                                        break
+                    except Exception:
+                        pass
+                    # Se ainda nada, procura recursivamente por arquivos que contenham o stem do GLB ou 'spider'
+                    if tex_path_abs is None:
+                        stem = os.path.splitext(os.path.basename(PLAYER_OBJ_PATH))[0].lower()
+                        # Também procura em uma subpasta 'textures' ao lado do GLB (ex.: models/.../textures/*)
+                        try:
+                            # Sobe hierarquia a partir da pasta do GLB procurando uma subpasta 'textures'
+                            cur = os.path.dirname(PLAYER_OBJ_PATH)
+                            pick = None
+                            while True:
+                                candidate_textures = os.path.join(cur, 'textures')
+                                if os.path.isdir(candidate_textures):
+                                    files = sorted(os.listdir(candidate_textures))
+                                    # prefira arquivos com 'upper' ou 'lower' no nome
+                                    for fn_t in files:
+                                        tl = fn_t.lower()
+                                        if tl.endswith(('.png', '.jpg', '.jpeg')) and ('upper' in tl or 'lower' in tl or 'body' in tl):
+                                            pick = fn_t; break
+                                    if pick is None:
+                                        for fn_t in files:
+                                            if fn_t.lower().endswith(('.png', '.jpg', '.jpeg')):
+                                                pick = fn_t; break
+                                    if pick:
+                                        tex_path_abs = os.path.join(candidate_textures, pick)
+                                        print(f"   > Textura encontrada em pasta textures acima do GLB: {os.path.relpath(tex_path_abs, BASE_DIR)}")
+                                        break
+                                # Se chegamos no MODELS_DIR raiz ou no sistema de arquivos, paramos
+                                if os.path.abspath(cur) == os.path.abspath(MODELS_DIR) or os.path.dirname(cur) == cur:
+                                    break
+                                cur = os.path.dirname(cur)
+                        except Exception:
+                            pass
+                        if tex_path_abs is None:
+                            for t_root, _, t_files in os.walk(TEXTURES_DIR):
+                                found = False
+                                for tfn in t_files:
+                                    tl = tfn.lower()
+                                    if tl.endswith(('.png', '.jpg', '.jpeg')) and (stem in tl or 'spider' in tl):
+                                        tex_path_abs = os.path.join(t_root, tfn)
+                                        print(f"   > Textura encontrada em textures/ recursivo: {os.path.relpath(tex_path_abs, BASE_DIR)}")
+                                        found = True
+                                        break
+                                if found:
+                                    break
                 # Matriz identidade de instância
                 pm = np.identity(4, dtype=np.float32)
                 pm[1,3] = 0.0
@@ -1075,7 +1193,10 @@ def main():
     total_npc = sum(m.instance_count for m in models)
     print(f"\n👤 NPCs: {total_npc} instâncias")
     print(f"   → {len(models)} tipos de modelos com vertex colors")
-    print(f"   → Player usa mesh do primeiro modelo e segue a câmera")
+    if 'has_external_player' in locals() and has_external_player:
+        print(f"   → Player usa modelo custom (GLB/OBJ) e segue a câmera")
+    else:
+        print(f"   → Player usa mesh do primeiro modelo e segue a câmera")
     print(f"\n📍 Posição inicial: ({camera.position[0]:.1f}, {camera.position[1]:.1f}, {camera.position[2]:.1f})")
     print("=" * 60 + "\n")
     

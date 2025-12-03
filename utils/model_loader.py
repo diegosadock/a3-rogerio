@@ -4,6 +4,7 @@ from OpenGL.GL import *
 import os
 import time
 import pathlib
+import trimesh
 
 CACHE_DIR = pathlib.Path(os.path.dirname(__file__)).parent / 'cache_models'
 if not CACHE_DIR.exists():
@@ -147,6 +148,111 @@ def parse_mtl(mtl_path):
     except Exception as e:
         print(f"    ! Erro ao ler MTL: {e}")
     return kd, map_kd
+
+
+def parse_glb(filepath):
+    """
+    Parse de arquivo GLB usando trimesh.
+    Retorna (vertices, normals, texcoords, texture_path).
+    Converte geometria indexada para 'triangle soup' (não indexada) para compatibilidade.
+    Extrai texturas embutidas e salva em cache.
+    """
+    t0 = time.time()
+    print(f"  Carregando GLB: {os.path.basename(filepath)}")
+    
+    try:
+        scene = trimesh.load(filepath)
+        
+        # Se for uma Scene, tenta pegar a primeira geometria ou concatenar
+        geometries = []
+        if isinstance(scene, trimesh.Scene):
+            if len(scene.geometry) == 0:
+                raise ValueError("Scene vazia")
+            # Pega todas as geometrias da cena
+            geometries = list(scene.geometry.values())
+        else:
+            # É um Trimesh único
+            geometries = [scene]
+            
+        all_verts = []
+        all_norms = []
+        all_texs = []
+        texture_image = None
+        
+        for geom in geometries:
+            # Garante que é trimesh
+            if not isinstance(geom, trimesh.Trimesh):
+                continue
+                
+            # Extrai dados não indexados (triangle soup)
+            v = geom.vertices[geom.faces].reshape(-1, 3)
+            
+            # Normais
+            if geom.vertex_normals is None:
+                geom.fix_normals()
+            n = geom.vertex_normals[geom.faces].reshape(-1, 3)
+            
+            # UVs
+            t = np.zeros((len(v), 2), dtype=np.float32)
+            if hasattr(geom.visual, 'uv') and geom.visual.uv is not None and len(geom.visual.uv) > 0:
+                # UVs também precisam ser desindexados
+                t = geom.visual.uv[geom.faces].reshape(-1, 2)
+            
+            # Tenta extrair textura do material
+            if texture_image is None and hasattr(geom.visual, 'material'):
+                material = geom.visual.material
+                # Tenta pegar a imagem do material
+                if hasattr(material, 'image') and material.image is not None:
+                    texture_image = material.image
+                    print(f"    -> Textura encontrada no material: {texture_image.size if hasattr(texture_image, 'size') else 'unknown'}")
+            
+            all_verts.append(v)
+            all_norms.append(n)
+            all_texs.append(t)
+            
+        if not all_verts:
+            raise ValueError("Nenhuma geometria válida encontrada")
+            
+        # Concatena tudo
+        verts_array = np.vstack(all_verts).astype(np.float32)
+        norms_array = np.vstack(all_norms).astype(np.float32)
+        texc_array = np.vstack(all_texs).astype(np.float32)
+        
+        # Salva textura em cache se encontrada
+        texture_path = None
+        if texture_image is not None:
+            # Cria diretório de cache de texturas se não existir
+            cache_tex_dir = CACHE_DIR / 'textures'
+            try:
+                cache_tex_dir.mkdir(parents=True, exist_ok=True)
+            except Exception:
+                pass
+            
+            # Nome do arquivo de textura baseado no GLB
+            glb_name = pathlib.Path(filepath).stem
+            texture_path = cache_tex_dir / f"{glb_name}_texture.png"
+            
+            try:
+                # Salva a imagem
+                from PIL import Image
+                if isinstance(texture_image, Image.Image):
+                    texture_image.save(str(texture_path))
+                    print(f"    -> Textura salva em cache: {texture_path.name}")
+                    texture_path = str(texture_path)
+                else:
+                    texture_path = None
+            except Exception as e:
+                print(f"    ! Erro ao salvar textura: {e}")
+                texture_path = None
+        
+        print(f"    -> {len(verts_array)} vértices (triangle soup)")
+        print(f"    -> Parse tempo: {(time.time()-t0)*1000:.1f} ms")
+        
+        return verts_array, norms_array, texc_array, texture_path
+        
+    except Exception as e:
+        print(f"    ! Erro ao carregar GLB: {e}")
+        return np.array([]), np.array([]), np.array([]), None
 
 
 class InstancedModel:
@@ -374,9 +480,16 @@ def build_loaded_model(filepath, instances=20, area_size=300.0, seed=0, color_sc
     Returns:
         InstancedModel configurado
     """
-    # Carrega geometria e mtl
+    # Carrega geometria e mtl/textura
     t_load = time.time()
-    vertices, normals, texcoords, mtl_file = parse_obj(filepath)
+    
+    ext = os.path.splitext(filepath)[1].lower()
+    if ext == '.glb':
+        vertices, normals, texcoords, texture_from_glb = parse_glb(filepath)
+        mtl_file = None
+    else:
+        vertices, normals, texcoords, mtl_file = parse_obj(filepath)
+        texture_from_glb = None
     
     # Debug: tamanho original
     min_y = vertices[:, 1].min()
@@ -406,11 +519,16 @@ def build_loaded_model(filepath, instances=20, area_size=300.0, seed=0, color_sc
         except Exception:
             print("    ! Falha ao recomputar normais suavizadas, usando originais")
     
-    # Material/texture pela MTL
+    # Material/texture pela MTL (OBJ) ou textura extraída (GLB)
     base_dir = os.path.dirname(filepath)
     kd_color = np.array([0.8, 0.8, 0.8], dtype=np.float32)
     tex_path_abs = None
-    if mtl_file:
+    
+    # Se for GLB e tiver textura extraída, usa ela
+    if texture_from_glb:
+        tex_path_abs = texture_from_glb
+        print(f"    -> Usando textura extraída do GLB: {os.path.basename(tex_path_abs)}")
+    elif mtl_file:
         mtl_path = os.path.join(base_dir, mtl_file)
         kd_color, map_kd = parse_mtl(mtl_path)
         print(f"    -> MTL encontrado: Kd={kd_color}, map_Kd={map_kd if map_kd else 'NENHUMA'}")
